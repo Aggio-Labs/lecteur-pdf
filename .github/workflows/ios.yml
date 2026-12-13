@@ -1,0 +1,91 @@
+name: iOS
+
+# Compile l'app pour iPad/iPhone sur un Mac de GitHub, puis l'envoie à
+# TestFlight si les secrets App Store Connect sont configurés. Sans ces
+# secrets, le workflow vérifie seulement que tout compile.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testflight:
+    name: Compilation et TestFlight
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Préparer les plateformes
+        run: bash ci/preparer_plateformes.sh
+
+      # MuPDF pour iOS prend plusieurs minutes : on le garde en cache tant
+      # que la version de MuPDF et le script ne changent pas.
+      - name: Version de MuPDF
+        id: mupdf
+        run: echo "commit=$(git -C native/third_party/mupdf rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache de MuPDF (iOS)
+        id: cache-mupdf
+        uses: actions/cache@v4
+        with:
+          path: native/third_party/mupdf/build/ios-arm64/*.a
+          key: mupdf-ios-${{ steps.mupdf.outputs.commit }}-${{ hashFiles('native/scripts/compiler_mupdf_ios.sh') }}
+
+      - name: Compiler MuPDF pour iOS
+        if: steps.cache-mupdf.outputs.cache-hit != 'true'
+        run: bash native/scripts/compiler_mupdf_ios.sh
+
+      - name: Compiler l'archive (non signée)
+        run: |
+          flutter build ipa --release --no-codesign \
+            --build-number=${{ github.run_number }}
+
+      - name: Secrets App Store Connect présents ?
+        id: secrets
+        env:
+          CLE: ${{ secrets.APPSTORE_API_KEY_P8 }}
+          EQUIPE: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CLE" ] && [ -n "$EQUIPE" ]; then
+            echo "presents=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "presents=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Secrets App Store Connect absents : compilation vérifiée, pas d'envoi à TestFlight."
+          fi
+
+      # Xcode signe l'archive avec la clé d'API (certificat et profil gérés
+      # automatiquement par Apple), puis l'envoie à App Store Connect.
+      - name: Signer et envoyer à TestFlight
+        if: steps.secrets.outputs.presents == 'true'
+        env:
+          CLE_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+          CLE_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          EMETTEUR_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          EQUIPE: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          CLE="$RUNNER_TEMP/AuthKey_$CLE_ID.p8"
+          printf '%s\n' "$CLE_P8" > "$CLE"
+          OPTIONS="$RUNNER_TEMP/ExportOptions.plist"
+          sed "s/__EQUIPE__/$EQUIPE/" ci/ios_ExportOptions.plist > "$OPTIONS"
+          xcodebuild -exportArchive \
+            -archivePath build/ios/archive/Runner.xcarchive \
+            -exportOptionsPlist "$OPTIONS" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$CLE" \
+            -authenticationKeyID "$CLE_ID" \
+            -authenticationKeyIssuerID "$EMETTEUR_ID"
+          rm -f "$CLE"

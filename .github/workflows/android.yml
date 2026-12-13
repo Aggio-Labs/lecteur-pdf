@@ -1,0 +1,76 @@
+name: Android
+
+# Compile un APK à chaque envoi sur main et le publie comme « version de
+# test » dans l'onglet Releases du dépôt, prêt à installer sur l'appareil.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # pour créer la release
+
+jobs:
+  apk:
+    name: APK de test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Préparer les plateformes
+        run: bash ci/preparer_plateformes.sh
+
+      - name: Clé de signature
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signature.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/signature.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret ANDROID_KEYSTORE_BASE64 absent : APK signé avec une clé de débogage temporaire."
+          fi
+
+      - name: Compiler l'APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          flutter build apk --release \
+            --target-platform android-arm64,android-x64 \
+            --build-number=${{ github.run_number }}
+
+      - name: Conserver l'APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lecteur-pdf-android-${{ github.run_number }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publier la version de test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk "lecteur-pdf-$N.apk"
+          gh release create "android-$N" "lecteur-pdf-$N.apk" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Android – version de test $N" \
+            --notes "Commit ${GITHUB_SHA::7} : $(git log -1 --format=%s)"

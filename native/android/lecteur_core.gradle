@@ -1,0 +1,37 @@
+// Intègre le noyau natif (MuPDF + lecteur_core) à l'application Android.
+//
+// Ajoutez cette ligne À LA FIN de android/app/build.gradle.kts (fichier
+// généré par `flutter create`) :
+//
+//   apply(from = "../../native/android/lecteur_core.gradle")
+//
+// Gradle compile alors liblecteur_core.so avec le NDK et l'ajoute à l'APK,
+// où DynamicLibrary.open('liblecteur_core.so') la trouve.
+
+apply from: new File(rootDir, '../native/android/mupdf_ressources.gradle')
+
+android {
+    defaultConfig {
+        // Téléphones et tablettes 64 bits (arm64) + émulateur (x86_64).
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+        externalNativeBuild {
+            ndkBuild {
+                // MuPDF optimisé même en mode débogage : sinon le rendu des
+                // plans est beaucoup trop lent.
+                arguments 'APP_OPTIM=release',
+                        // Commandes courtes : MuPDF compte des centaines de
+                        // fichiers, trop pour la limite de ligne de Windows.
+                        'APP_SHORT_COMMANDS=true'
+                // Ne construire que notre bibliothèque, pas le JNI de MuPDF.
+                targets 'lecteur_core'
+            }
+        }
+    }
+    externalNativeBuild {
+        ndkBuild {
+            path new File(rootDir, '../native/android/Android.mk')
+        }
+    }
+}

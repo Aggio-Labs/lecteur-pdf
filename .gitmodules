@@ -1,0 +1,4 @@
+[submodule "native/third_party/mupdf"]
+	path = native/third_party/mupdf
+	url = https://github.com/ArtifexSoftware/mupdf.git
+	shallow = true

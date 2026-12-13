@@ -1,0 +1,25 @@
+// Signature des APK de test produits par GitHub Actions.
+//
+// Si les variables d'environnement ci-dessous existent (fournies par le
+// workflow à partir des secrets du dépôt), la version « release » est
+// signée avec cette clé fixe : chaque nouvel APK s'installe alors
+// par-dessus le précédent. Sinon, Flutter garde sa clé de débogage.
+
+def magasin = System.getenv('ANDROID_KEYSTORE_PATH')
+if (magasin && new File(magasin).exists()) {
+    android {
+        signingConfigs {
+            ci {
+                storeFile new File(magasin)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.ci
+            }
+        }
+    }
+}

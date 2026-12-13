@@ -1,0 +1,36 @@
+name: Préparer les plateformes
+
+# À lancer à la main (onglet Actions) : crée les dossiers android/, ios/,
+# windows/ et macos/ avec `flutter create`, y branche le noyau natif, puis
+# enregistre le résultat dans le dépôt.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  preparer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Créer et brancher les plateformes
+        run: bash ci/preparer_plateformes.sh
+
+      - name: Enregistrer dans le dépôt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Rien à enregistrer."
+          else
+            git commit -m "Plateformes Flutter générées (android, ios, windows, macos)"
+            git push
+          fi

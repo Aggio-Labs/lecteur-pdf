@@ -1,0 +1,55 @@
+// Génère les fichiers C dont MuPDF a besoin pour intégrer ses polices de
+// base (Helvetica, Times, Courier, Symbol…) et ses motifs de césure.
+//
+// Normalement, c'est « make generate » qui s'en charge, mais il demande
+// bash, od et sed. Ce script fait la même chose en Groovy : il fonctionne
+// donc aussi sous Windows, sans outil supplémentaire. Il ne travaille que
+// si un fichier manque ou est périmé.
+
+def mupdfDir = new File(rootDir, '../native/third_party/mupdf').canonicalFile
+if (!new File(mupdfDir, 'include/mupdf/fitz.h').exists()) {
+    throw new GradleException(
+        "MuPDF introuvable dans ${mupdfDir}.\n" +
+        "Faites : git submodule update --init --recursive native/third_party/mupdf")
+}
+
+def hex = '0123456789abcdef'.toCharArray()
+
+// Même format que scripts/hexdump.sh de MuPDF.
+def genererSourceC = { File source, File cible ->
+    def nom = source.name.replaceAll(/[.-]/, '_')
+    def octets = source.bytes
+    def texte = new StringBuilder(octets.length * 4 + octets.length.intdiv(16) * 4 + 256)
+    texte << '// This is an automatically generated file. Do not edit.\n'
+    texte << "const unsigned char _binary_${nom}[] =\n"
+    for (int debut = 0; debut < octets.length; debut += 16) {
+        texte << '"'
+        int fin = Math.min(debut + 16, octets.length)
+        for (int i = debut; i < fin; i++) {
+            int b = octets[i] & 0xff
+            texte << '\\x' << hex[b >> 4] << hex[b & 15]
+        }
+        texte << '"\n'
+    }
+    texte << ";\nconst unsigned int _binary_${nom}_size = sizeof(_binary_${nom}) - 1;\n"
+    cible.parentFile.mkdirs()
+    cible.setText(texte.toString(), 'UTF-8')
+}
+
+def sources = new File(mupdfDir, 'resources/fonts/urw').listFiles()
+        .findAll { it.name.endsWith('.cff') }
+        .sort { it.name }
+sources << new File(mupdfDir, 'resources/hyphen/hyph-all.zip')
+
+int generes = 0
+sources.each { source ->
+    def relatif = mupdfDir.toPath().relativize(source.toPath()).toString().replace('\\', '/')
+    def cible = new File(mupdfDir, "generated/${relatif}.c")
+    if (!cible.exists() || cible.lastModified() < source.lastModified()) {
+        genererSourceC(source, cible)
+        generes++
+    }
+}
+if (generes > 0) {
+    logger.lifecycle("MuPDF : ${generes} fichier(s) de ressources générés dans ${mupdfDir}/generated")
+}
