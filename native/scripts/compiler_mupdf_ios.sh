@@ -17,7 +17,8 @@ if [ ! -f "$MUPDF/include/mupdf/fitz.h" ]; then
 fi
 
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-ARCH="-arch arm64 -isysroot $SDK -miphoneos-version-min=$IOS_MIN"
+# ios_compat : en-têtes système présents sur macOS mais absents d'iOS.
+ARCH="-arch arm64 -isysroot $SDK -miphoneos-version-min=$IOS_MIN -I$ICI/ios_compat"
 
 cd "$MUPDF"
 # ARCHFLAGS non vide : MuPDF renonce à OpenSSL (absent sur iOS).
