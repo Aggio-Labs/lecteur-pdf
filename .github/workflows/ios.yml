@@ -53,6 +53,15 @@ jobs:
           flutter build ipa --release --no-codesign \
             --build-number=${{ github.run_number }}
 
+      # Garde-fou : sans le noyau, l'app s'ouvre mais ne lit aucun PDF.
+      - name: Vérifier que le noyau est dans l'app
+        run: |
+          APP=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+          NOYAU="$APP/Frameworks/LecteurCore.framework/LecteurCore"
+          ls "$APP/Frameworks"
+          nm -gU "$NOYAU" | grep " _lc_"
+          nm -gU "$NOYAU" | grep -q " _lc_rendre_zone" || { echo "::error::Noyau absent de l'app"; exit 1; }
+
       - name: Secrets App Store Connect présents ?
         id: secrets
         env:

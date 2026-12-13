@@ -18,6 +18,9 @@ android {
         }
         externalNativeBuild {
             ndkBuild {
+                // Flutter ajoute armeabi-v7a aux ABI à compiler : on s'en
+                // tient aux deux qu'on embarque (gain de temps de compilation).
+                abiFilters 'arm64-v8a', 'x86_64'
                 // MuPDF optimisé même en mode débogage : sinon le rendu des
                 // plans est beaucoup trop lent.
                 arguments 'APP_OPTIM=release',
