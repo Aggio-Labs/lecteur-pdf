@@ -38,13 +38,71 @@ EOF
 fi
 
 # --- iOS : pod du noyau + déclaration de chiffrement pour TestFlight ---
+# Le noyau est un pod CocoaPods (voir native/LecteurCore.podspec), d'où
+# « enable-swift-package-manager: false » dans pubspec.yaml. Flutter ne crée
+# le Podfile qu'à la première compilation : on l'écrit nous-mêmes, d'après
+# le modèle de Flutter, avec notre pod en plus.
+if [ ! -f ios/Podfile ]; then
+  cat > ios/Podfile <<'EOF'
+platform :ios, '13.0'
+
+# CocoaPods analytics sends network stats synchronously affecting flutter build latency.
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  unless File.exist?(generated_xcode_build_settings_path)
+    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+  end
+
+  File.foreach(generated_xcode_build_settings_path) do |line|
+    matches = line.match(/FLUTTER_ROOT\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+end
+
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+  end
+end
+EOF
+  echo "iOS : Podfile créé"
+fi
 if ! grep -q "LecteurCore" ios/Podfile; then
   perl -0pi -e "s/(target 'Runner' do\n)/\$1  pod 'LecteurCore', :path => '..\/native'\n/" ios/Podfile
   grep -q "LecteurCore" ios/Podfile || { echo "Podfile : cible Runner introuvable" >&2; exit 1; }
   echo "iOS : pod LecteurCore ajouté"
 fi
-# Plateforme minimale explicite (le podspec demande iOS 13).
-perl -0pi -e "s/^# platform :ios, '[0-9.]+'/platform :ios, '13.0'/m" ios/Podfile
+# Les réglages de CocoaPods doivent être inclus dans ceux de Flutter.
+for config in Debug Release; do
+  fichier="ios/Flutter/$config.xcconfig"
+  minuscule="$(echo "$config" | tr '[:upper:]' '[:lower:]')"
+  ligne="#include? \"Pods/Target Support Files/Pods-Runner/Pods-Runner.$minuscule.xcconfig\""
+  if ! grep -qF "Pods-Runner.$minuscule.xcconfig" "$fichier"; then
+    printf '%s\n%s\n' "$ligne" "$(cat "$fichier")" > "$fichier"
+  fi
+done
 if ! grep -q "ITSAppUsesNonExemptEncryption" ios/Runner/Info.plist; then
   # L'app n'utilise que le chiffrement standard : évite la question
   # d'exportation à chaque version envoyée à TestFlight.

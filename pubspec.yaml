@@ -20,3 +20,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  config:
+    # Le noyau natif est fourni à iOS par CocoaPods (native/LecteurCore.podspec).
+    enable-swift-package-manager: false
